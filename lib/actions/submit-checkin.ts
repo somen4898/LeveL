@@ -12,6 +12,17 @@ import { calculateBMR, calculateTDEE } from "@/lib/domain/calculator";
 import { SubmitCheckinSchema, ConfirmAdjustmentSchema } from "@/lib/schemas/checkin";
 import { callAI } from "@/lib/ai/call";
 import { PROMPTS } from "@/lib/ai/prompts";
+import { DEFAULT_CALORIES, DEFAULT_PROTEIN } from "@/lib/constants";
+import type {
+  Run,
+  Core,
+  Subtask,
+  WeightCheckinInsert,
+  SubtaskUpdate,
+  LevelCatalogueInsert,
+  LevelHistoryInsert,
+  RunUpdate,
+} from "@/types";
 
 const AICheckinSchema = z.object({
   suggestedCalories: z.number(),
@@ -38,7 +49,7 @@ export async function submitWeighIn(rawInput: unknown) {
     day_index: input.dayIndex,
     checkin_date: new Date().toISOString().split("T")[0],
     notes: input.notes ?? null,
-  } as never);
+  } as WeightCheckinInsert);
   if (insertErr) throw new Error(`Weight insert failed: ${insertErr.message}`);
 
   // Fetch all checkins for this run ordered by day_index
@@ -58,10 +69,10 @@ export async function submitWeighIn(rawInput: unknown) {
     .eq("run_id", input.runId)
     .eq("kind", "fuel");
 
-  const fuelCoresArr = (fuelCores ?? []) as { id: string }[];
+  const fuelCoresArr = (fuelCores ?? []) as Core[];
   const fuelCoreIds = fuelCoresArr.map((c) => c.id);
 
-  let currentCalories = 2000; // sensible default
+  let currentCalories = DEFAULT_CALORIES;
 
   if (fuelCoreIds.length > 0) {
     const { data: calorieSubtask } = await supabase
@@ -72,7 +83,7 @@ export async function submitWeighIn(rawInput: unknown) {
       .limit(1)
       .single();
 
-    const sub = calorieSubtask as { target_numeric: number | null } | null;
+    const sub = calorieSubtask as Pick<Subtask, "target_numeric"> | null;
     if (sub?.target_numeric != null) {
       currentCalories = sub.target_numeric;
     }
@@ -85,12 +96,7 @@ export async function submitWeighIn(rawInput: unknown) {
     .eq("id", input.runId)
     .single();
 
-  const runData = run as {
-    goal: "gain" | "lose" | "maintain" | null;
-    sex: "male" | "female" | null;
-    height_cm: number | null;
-    age: number | null;
-  } | null;
+  const runData = run as Pick<Run, "goal" | "sex" | "height_cm" | "age"> | null;
 
   const sex = runData?.sex ?? "male";
   const heightCm = runData?.height_cm ?? 175;
@@ -114,7 +120,7 @@ export async function submitWeighIn(rawInput: unknown) {
   });
 
   // Fetch current protein target
-  let currentProtein = 150; // sensible default
+  let currentProtein = DEFAULT_PROTEIN;
   if (fuelCoreIds.length > 0) {
     const { data: proteinSubtask } = await supabase
       .from("subtasks")
@@ -124,7 +130,7 @@ export async function submitWeighIn(rawInput: unknown) {
       .limit(1)
       .single();
 
-    const protSub = proteinSubtask as { target_numeric: number | null } | null;
+    const protSub = proteinSubtask as Pick<Subtask, "target_numeric"> | null;
     if (protSub?.target_numeric != null) {
       currentProtein = protSub.target_numeric;
     }
@@ -188,10 +194,7 @@ export async function confirmAdjustment(rawInput: unknown) {
     .eq("id", input.runId)
     .single();
 
-  const runData = run as {
-    current_level: number;
-    goal: "gain" | "lose" | "maintain" | null;
-  } | null;
+  const runData = run as Pick<Run, "current_level" | "goal"> | null;
   if (!runData) throw new Error("Run not found");
 
   const newLevel = runData.current_level + 1;
@@ -203,7 +206,7 @@ export async function confirmAdjustment(rawInput: unknown) {
     .eq("run_id", input.runId)
     .eq("kind", "fuel");
 
-  const fuelCoresArr = (fuelCores ?? []) as { id: string }[];
+  const fuelCoresArr = (fuelCores ?? []) as Core[];
   const fuelCoreIds = fuelCoresArr.map((c) => c.id);
 
   // Fetch current calorie subtask to record old→new in description
@@ -219,10 +222,7 @@ export async function confirmAdjustment(rawInput: unknown) {
       .limit(1)
       .single();
 
-    const sub = calorieSubtask as {
-      id: string;
-      target_numeric: number | null;
-    } | null;
+    const sub = calorieSubtask as Pick<Subtask, "id" | "target_numeric"> | null;
     if (sub) {
       calorieSubtaskId = sub.id;
       oldCalories = sub.target_numeric;
@@ -233,7 +233,7 @@ export async function confirmAdjustment(rawInput: unknown) {
   if (calorieSubtaskId) {
     await supabase
       .from("subtasks")
-      .update({ target_numeric: input.newCalorieTarget } as never)
+      .update({ target_numeric: input.newCalorieTarget } as SubtaskUpdate)
       .eq("id", calorieSubtaskId);
   }
 
@@ -247,11 +247,11 @@ export async function confirmAdjustment(rawInput: unknown) {
       level_number: newLevel,
       effect_kind: "TIGHTEN",
       description,
-    } as never)
+    } as LevelCatalogueInsert)
     .select("id")
     .single();
 
-  const catalogueData = catalogueEntry as { id: string } | null;
+  const catalogueData = catalogueEntry as Pick<LevelCatalogueInsert, "id"> | null;
 
   // Insert level_history entry
   await supabase.from("level_history").insert({
@@ -260,12 +260,12 @@ export async function confirmAdjustment(rawInput: unknown) {
     level_number: newLevel,
     catalogue_id: catalogueData?.id ?? null,
     achieved_on: new Date().toISOString().split("T")[0],
-  } as never);
+  } as LevelHistoryInsert);
 
   // Update run: current_level = newLevel, level_streak = 0
   await supabase
     .from("runs")
-    .update({ current_level: newLevel, level_streak: 0 } as never)
+    .update({ current_level: newLevel, level_streak: 0 } as RunUpdate)
     .eq("id", input.runId);
 
   revalidatePath("/today");

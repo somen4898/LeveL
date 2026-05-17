@@ -1,21 +1,10 @@
-import { createClient } from "@/lib/supabase/server";
-import { redirect } from "next/navigation";
+import { getAuthenticatedContext } from "@/lib/dal";
 import { Topbar } from "@/components/shell/topbar";
 import Link from "next/link";
+import type { DailyLog } from "@/types";
 
 export default async function QuestLogPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("active_run_id")
-    .eq("id", user.id)
-    .single();
-
-  const runId = (profile as { active_run_id: string | null } | null)?.active_run_id;
-  if (!runId) redirect("/onboarding");
+  const { supabase, runId } = await getAuthenticatedContext();
 
   const { data: logs } = await supabase
     .from("daily_logs")
@@ -23,11 +12,7 @@ export default async function QuestLogPage() {
     .eq("run_id", runId)
     .order("day_index", { ascending: false });
 
-  const logsData = (logs ?? []) as {
-    id: string; log_date: string; day_index: number; status: string;
-    cores_complete_count: number; cores_required_count: number;
-    closed_at: string | null;
-  }[];
+  const logsData = (logs ?? []) as DailyLog[];
 
   return (
     <>
@@ -36,11 +21,13 @@ export default async function QuestLogPage() {
         <div className="max-w-[700px]">
           {logsData.map((log) => {
             const date = new Date(log.log_date);
-            const dayLabel = date.toLocaleDateString("en-US", {
-              weekday: "short",
-              day: "numeric",
-              month: "short",
-            }).toUpperCase();
+            const dayLabel = date
+              .toLocaleDateString("en-US", {
+                weekday: "short",
+                day: "numeric",
+                month: "short",
+              })
+              .toUpperCase();
 
             return (
               <Link

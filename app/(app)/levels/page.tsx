@@ -1,33 +1,13 @@
-import { createClient } from "@/lib/supabase/server";
-import { redirect } from "next/navigation";
+import { getAuthenticatedContext } from "@/lib/dal";
 import { Topbar } from "@/components/shell/topbar";
 import { padTwo } from "@/lib/utils/format";
+import type { LevelCatalogueEntry } from "@/types";
 
 export default async function LevelsPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const { supabase, runId, run } = await getAuthenticatedContext();
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("active_run_id")
-    .eq("id", user.id)
-    .single();
-
-  const runId = (profile as { active_run_id: string | null } | null)?.active_run_id;
-  if (!runId) redirect("/onboarding");
-
-  const { data: run } = await supabase
-    .from("runs")
-    .select("current_level, level_streak")
-    .eq("id", runId)
-    .single();
-
-  const runData = run as { current_level: number; level_streak: number } | null;
-  const currentLevel = runData?.current_level ?? 1;
-  const streak = runData?.level_streak ?? 0;
+  const currentLevel = run.current_level ?? 1;
+  const streak = run.level_streak ?? 0;
 
   // Fetch level catalogue
   const { data: catalogue } = await supabase
@@ -36,12 +16,7 @@ export default async function LevelsPage() {
     .eq("run_id", runId)
     .order("level_number");
 
-  const catalogueData = (catalogue ?? []) as {
-    id: string;
-    level_number: number;
-    effect_kind: string;
-    description: string;
-  }[];
+  const catalogueData = (catalogue ?? []) as LevelCatalogueEntry[];
 
   // Fetch level history
   // level_history available via supabase query if needed

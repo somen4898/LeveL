@@ -1,30 +1,14 @@
-import { createClient } from "@/lib/supabase/server";
-import { redirect } from "next/navigation";
+import { getAuthenticatedContext } from "@/lib/dal";
 import { Topbar } from "@/components/shell/topbar";
 import { WeightCalendar } from "@/components/codex/weight-calendar";
 import { ReasoningArchive } from "@/components/codex/reasoning-archive";
 import { dayIndex } from "@/lib/utils/dates";
+import type { WeightEntry, ReasonArchiveEntry } from "@/types";
 
 export default async function CodexPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const { supabase, userId, runId, run } = await getAuthenticatedContext();
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("active_run_id")
-    .eq("id", user.id)
-    .single();
-
-  const runId = (profile as { active_run_id: string | null } | null)?.active_run_id;
-  if (!runId) redirect("/onboarding");
-
-  // Fetch run for current day
-  const { data: run } = await supabase.from("runs").select("start_date").eq("id", runId).single();
-  const runData = run as { start_date: string } | null;
-  const currentDay = runData?.start_date ? dayIndex(new Date(runData.start_date), new Date()) : 1;
+  const currentDay = dayIndex(new Date(run.start_date!), new Date());
 
   // Weight check-ins
   const { data: weightCheckins } = await supabase
@@ -33,13 +17,7 @@ export default async function CodexPage() {
     .eq("run_id", runId)
     .order("day_index");
 
-  const weightData = (weightCheckins ?? []) as {
-    id: string;
-    day_index: number;
-    checkin_date: string;
-    weight_kg: number;
-    notes: string | null;
-  }[];
+  const weightData = (weightCheckins ?? []) as WeightEntry[];
 
   // Qualifying days
   const { data: qualifiedLogs } = await supabase
@@ -54,16 +32,10 @@ export default async function CodexPage() {
   const { data: allReasons } = await supabase
     .from("reasoning_entries")
     .select("*, optionals(label)")
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .order("logged_at", { ascending: false });
 
-  const reasonsArr = (allReasons ?? []) as {
-    id: string;
-    reason_text: string;
-    tag: string | null;
-    logged_at: string;
-    optionals: { label: string } | null;
-  }[];
+  const reasonsArr = (allReasons ?? []) as ReasonArchiveEntry[];
 
   // Tag counts
   const tagCounts: Record<string, number> = {};

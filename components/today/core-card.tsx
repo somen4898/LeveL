@@ -1,12 +1,6 @@
 "use client";
 
-interface ExercisePlan {
-  strengthDays: number;
-  cardioDays: number;
-  minutesPerSession: number;
-  stepsTarget: number;
-  reasoning: string;
-}
+import type { ExercisePlanView } from "@/types";
 
 interface Props {
   numeral: string;
@@ -16,7 +10,7 @@ interface Props {
   subtasks: { id: string; label: string }[];
   completions: { subtask_id: string | null; completed: boolean }[];
   onToggle: (subtaskId: string, completed: boolean) => void;
-  exercisePlan?: ExercisePlan;
+  exercisePlan?: ExercisePlanView;
 }
 
 export function CoreCard({

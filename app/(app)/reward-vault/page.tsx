@@ -1,37 +1,14 @@
-import { createClient } from "@/lib/supabase/server";
-import { redirect } from "next/navigation";
+import { getAuthenticatedContext } from "@/lib/dal";
 import { Topbar } from "@/components/shell/topbar";
 import { RewardVaultContent } from "@/components/reward-vault/reward-vault-content";
+import type { Reward, DailyLog } from "@/types";
 
 export default async function RewardVaultPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("active_run_id")
-    .eq("id", user.id)
-    .single();
-
-  const runId = (profile as { active_run_id: string | null } | null)?.active_run_id;
-  if (!runId) redirect("/onboarding");
-
-  const { data: run } = await supabase
-    .from("runs")
-    .select("start_date, current_level")
-    .eq("id", runId)
-    .single();
-
-  const runData = run as { start_date: string; current_level: number } | null;
-  if (!runData?.start_date) redirect("/onboarding");
+  const { supabase, userId, runId, run } = await getAuthenticatedContext();
 
   const now = new Date();
   const currentDay =
-    Math.floor((now.getTime() - new Date(runData.start_date).getTime()) / (1000 * 60 * 60 * 24)) +
-    1;
+    Math.floor((now.getTime() - new Date(run.start_date!).getTime()) / (1000 * 60 * 60 * 24)) + 1;
 
   const { data: rewards } = await supabase
     .from("rewards")
@@ -39,17 +16,7 @@ export default async function RewardVaultPage() {
     .eq("run_id", runId)
     .order("scheduled_day");
 
-  const rewardsData = (rewards ?? []) as {
-    id: string;
-    scheduled_day: number;
-    tier: string;
-    name: string;
-    price_amount: number | null;
-    price_currency: string | null;
-    status: string;
-    claimed_at: string | null;
-    motivation_note: string | null;
-  }[];
+  const rewardsData = (rewards ?? []) as Reward[];
 
   // Count qualifying days in each window
   const { data: qualifiedLogs } = await supabase
@@ -58,7 +25,7 @@ export default async function RewardVaultPage() {
     .eq("run_id", runId)
     .eq("status", "qualified");
 
-  const qualifiedDays = ((qualifiedLogs ?? []) as { day_index: number }[]).map((l) => l.day_index);
+  const qualifiedDays = ((qualifiedLogs ?? []) as DailyLog[]).map((l) => l.day_index);
 
   // counts available via rewardsData.filter if needed in UI
 
@@ -76,7 +43,7 @@ export default async function RewardVaultPage() {
           currentDay={currentDay}
           qualifiedDays={qualifiedDays}
           runId={runId}
-          userId={user.id}
+          userId={userId}
         />
       </div>
     </>

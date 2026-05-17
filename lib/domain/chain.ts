@@ -1,13 +1,13 @@
 // Chain mechanics — reward windows, qualifying day counts.
 
+import { REWARD_DAYS, QUALIFYING_DAYS_FOR_REWARD } from "@/lib/constants";
+
 export interface RewardWindow {
   scheduledDay: number;
   windowStart: number;
   windowEnd: number;
   windowSize: number;
 }
-
-const REWARD_DAYS = [15, 30, 45, 60, 75, 90] as const;
 
 export function getRewardWindows(): RewardWindow[] {
   return REWARD_DAYS.map((day) => {
@@ -31,22 +31,15 @@ export function getWindowForDay(scheduledDay: number): RewardWindow {
   return w;
 }
 
-export function getCurrentRewardWindow(
-  currentDayIndex: number
-): RewardWindow | null {
+export function getCurrentRewardWindow(currentDayIndex: number): RewardWindow | null {
   const windows = getRewardWindows();
   // Find the earliest window that hasn't ended yet
   return (
-    windows.find(
-      (w) =>
-        currentDayIndex >= w.windowStart && currentDayIndex <= w.windowEnd
-    ) ?? null
+    windows.find((w) => currentDayIndex >= w.windowStart && currentDayIndex <= w.windowEnd) ?? null
   );
 }
 
-export function getActiveRewardWindow(
-  currentDayIndex: number
-): RewardWindow | null {
+export function getActiveRewardWindow(currentDayIndex: number): RewardWindow | null {
   const windows = getRewardWindows();
   // Return the window the current day falls within, or next upcoming
   for (const w of windows) {
@@ -75,7 +68,7 @@ export function computeRewardStatus(input: RewardStatusInput): RewardStatus {
 
   if (
     input.currentDayIndex >= input.scheduledDay &&
-    input.qualifyingDaysInWindow >= 15
+    input.qualifyingDaysInWindow >= QUALIFYING_DAYS_FOR_REWARD
   ) {
     return "claimable";
   }

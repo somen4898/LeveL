@@ -1,13 +1,9 @@
 "use client";
 
-interface WeightEntry {
-  day_index: number;
-  weight_kg: number;
-  notes: string | null;
-}
+import type { WeightEntry } from "@/types";
 
 interface Props {
-  weights: WeightEntry[];
+  weights: Pick<WeightEntry, "day_index" | "weight_kg" | "notes">[];
   totalDays: number;
 }
 
