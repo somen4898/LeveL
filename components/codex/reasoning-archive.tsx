@@ -1,20 +1,13 @@
 "use client";
 
 import { useState } from "react";
-
-type ReasonEntry = {
-  id: string;
-  reason_text: string;
-  tag: string | null;
-  logged_at: string;
-  optionals: { label: string } | null;
-};
+import type { ReasonArchiveEntry } from "@/types";
 
 export function ReasoningArchive({
   reasonsArr,
   tagCounts,
 }: {
-  reasonsArr: ReasonEntry[];
+  reasonsArr: ReasonArchiveEntry[];
   tagCounts: Record<string, number>;
 }) {
   const [activeTag, setActiveTag] = useState<string | null>(null);

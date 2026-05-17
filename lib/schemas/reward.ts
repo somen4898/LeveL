@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { REWARD_DAYS } from "@/lib/constants";
 
 export const ClaimRewardSchema = z.object({
   rewardId: z.string().uuid(),
@@ -8,7 +9,7 @@ export const ClaimRewardSchema = z.object({
 export type ClaimRewardInput = z.infer<typeof ClaimRewardSchema>;
 
 export const RewardInputSchema = z.object({
-  scheduledDay: z.number().refine((d) => [15, 30, 45, 60, 75, 90].includes(d)),
+  scheduledDay: z.number().refine((d) => (REWARD_DAYS as readonly number[]).includes(d)),
   tier: z.enum(["small", "big"]),
   name: z.string().min(1),
   priceAmount: z.number().positive().optional(),

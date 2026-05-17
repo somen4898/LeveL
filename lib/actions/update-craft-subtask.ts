@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import type { Subtask, Core, SubtaskUpdate } from "@/types";
 
 const InputSchema = z.object({
   subtaskId: z.string().uuid(),
@@ -29,7 +30,7 @@ export async function updateCraftSubtask(rawInput: unknown) {
 
   if (!subtask) throw new Error("Subtask not found");
 
-  const subtaskData = subtask as { id: string; core_id: string; label: string };
+  const subtaskData = subtask as Pick<Subtask, "id" | "core_id" | "label">;
 
   const { data: core } = await supabase
     .from("cores")
@@ -37,7 +38,7 @@ export async function updateCraftSubtask(rawInput: unknown) {
     .eq("id", subtaskData.core_id)
     .single();
 
-  const coreData = core as { kind: string } | null;
+  const coreData = core as Pick<Core, "kind"> | null;
   if (coreData?.kind !== "craft") {
     throw new Error("Only Craft subtasks can be changed mid-run");
   }
@@ -47,7 +48,7 @@ export async function updateCraftSubtask(rawInput: unknown) {
   // Update the subtask
   await supabase
     .from("subtasks")
-    .update({ label: input.newLabel } as never)
+    .update({ label: input.newLabel } as SubtaskUpdate)
     .eq("id", input.subtaskId);
 
   // Log the amendment (we'll store this in reasoning_entries as a special entry,

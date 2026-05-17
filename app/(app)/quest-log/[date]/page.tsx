@@ -1,32 +1,18 @@
-import { createClient } from "@/lib/supabase/server";
-import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Topbar } from "@/components/shell/topbar";
+import { getAuthenticatedContext } from "@/lib/dal";
+import type {
+  DailyLog,
+  Core,
+  Subtask,
+  TaskCompletion,
+  ReasoningEntry,
+  DailyLogUpdate,
+} from "@/types";
 
 export default async function DayDetailPage({ params }: { params: Promise<{ date: string }> }) {
   const { date } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("active_run_id")
-    .eq("id", user.id)
-    .single();
-
-  const runId = (profile as { active_run_id: string | null } | null)?.active_run_id;
-  if (!runId) redirect("/onboarding");
-
-  // Fetch run dates for boundary clamping
-  const { data: run } = await supabase
-    .from("runs")
-    .select("start_date, end_date")
-    .eq("id", runId)
-    .single();
-  const runDates = run as { start_date: string; end_date: string } | null;
+  const { supabase, runId, run } = await getAuthenticatedContext();
 
   // Fetch day log
   const { data: log } = await supabase
@@ -36,16 +22,10 @@ export default async function DayDetailPage({ params }: { params: Promise<{ date
     .eq("log_date", date)
     .single();
 
-  const logData = log as {
-    id: string;
-    day_index: number;
-    status: string;
-    cores_complete_count: number;
-    cores_required_count: number;
-  } | null;
+  const logData = log as DailyLog | null;
 
   if (!logData) {
-    const isBeforeRun = runDates && date < runDates.start_date;
+    const isBeforeRun = run.start_date && date < run.start_date;
     const isAfterToday = date > new Date().toISOString().split("T")[0];
 
     return (
@@ -88,7 +68,7 @@ export default async function DayDetailPage({ params }: { params: Promise<{ date
             </h1>
             <p className="font-[var(--font-display)] italic text-[16px] text-ink-3 mt-3">
               {isBeforeRun
-                ? `Your run began on ${runDates.start_date}.`
+                ? `Your run began on ${run.start_date}.`
                 : isAfterToday
                   ? "Check back when the day arrives."
                   : "This day may have been skipped or the run hadn\u2019t started yet."}
@@ -110,14 +90,14 @@ export default async function DayDetailPage({ params }: { params: Promise<{ date
   if (logData.status === "in_progress" && date < todayStr) {
     await supabase
       .from("daily_logs")
-      .update({ status: "failed", closed_at: new Date().toISOString() } as never)
+      .update({ status: "failed", closed_at: new Date().toISOString() } as DailyLogUpdate)
       .eq("id", logData.id);
     logData.status = "failed";
   }
 
   // Fetch cores
   const { data: cores } = await supabase.from("cores").select("*").eq("run_id", runId);
-  const coresArr = (cores ?? []) as { id: string; kind: string }[];
+  const coresArr = (cores ?? []) as Core[];
 
   // Fetch subtasks
   const coreIds = coresArr.map((c) => c.id);
@@ -138,19 +118,9 @@ export default async function DayDetailPage({ params }: { params: Promise<{ date
     .select("*")
     .eq("daily_log_id", logData.id);
 
-  const completionsArr = (completions ?? []) as {
-    subtask_id: string | null;
-    optional_id: string | null;
-    completed: boolean;
-  }[];
-  const reasonsArr = (reasons ?? []) as {
-    id: string;
-    optional_id: string;
-    reason_text: string;
-    tag: string | null;
-    logged_at: string;
-  }[];
-  const subtasksArr = (subtasks ?? []) as { id: string; core_id: string; label: string }[];
+  const completionsArr = (completions ?? []) as TaskCompletion[];
+  const reasonsArr = (reasons ?? []) as ReasoningEntry[];
+  const subtasksArr = (subtasks ?? []) as Subtask[];
 
   const dateObj = new Date(date);
   const dayLabel = dateObj
@@ -197,7 +167,7 @@ export default async function DayDetailPage({ params }: { params: Promise<{ date
         }
         right={
           <div className="flex gap-1.5">
-            {(!runDates || getPrevDate(date) >= runDates.start_date) && (
+            {(!run.start_date || getPrevDate(date) >= run.start_date) && (
               <a
                 href={`/quest-log/${getPrevDate(date)}`}
                 className="px-3 py-[7px] bg-card text-ink-2 border border-hair rounded-[6px] text-[11.5px] font-medium hover:bg-paper transition-colors no-underline"

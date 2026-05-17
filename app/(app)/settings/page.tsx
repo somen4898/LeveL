@@ -1,41 +1,29 @@
-import { createClient } from "@/lib/supabase/server";
-import { redirect } from "next/navigation";
+import { getAuthenticatedContext } from "@/lib/dal";
 import { Topbar } from "@/components/shell/topbar";
+import type { Core, Subtask, Reward } from "@/types";
 
 export default async function SettingsPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const { supabase, runId, run } = await getAuthenticatedContext();
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("active_run_id, day_close_time")
-    .eq("id", user.id)
-    .single();
-
-  const profileData = profile as { active_run_id: string | null; day_close_time: string } | null;
-  const runId = profileData?.active_run_id;
-  if (!runId) redirect("/onboarding");
-
-  const { data: run } = await supabase
-    .from("runs")
-    .select("start_date, current_level")
-    .eq("id", runId)
-    .single();
-
-  const runData = run as { start_date: string; current_level: number } | null;
-  const currentDay = runData?.start_date
+  const currentDay = run.start_date
     ? Math.floor(
-        (new Date().getTime() - new Date(runData.start_date).getTime()) / (1000 * 60 * 60 * 24)
+        (new Date().getTime() - new Date(run.start_date).getTime()) / (1000 * 60 * 60 * 24)
       ) + 1
     : 1;
   const daysLeft = 90 - currentDay + 1;
 
+  // Fetch day_close_time from profile (not included in run)
+  const { data: profileExtra } = await supabase
+    .from("profiles")
+    .select("day_close_time")
+    .eq("id", run.user_id)
+    .single();
+
+  const dayCloseTime = profileExtra?.day_close_time ?? "23:59";
+
   // Fetch cores
   const { data: cores } = await supabase.from("cores").select("*").eq("run_id", runId);
-  const coresArr = (cores ?? []) as { id: string; kind: string; schedule_days: number[] }[];
+  const coresArr = (cores ?? []) as Core[];
 
   // Fetch subtasks for targets
   const coreIds = coresArr.map((c) => c.id);
@@ -43,13 +31,7 @@ export default async function SettingsPage() {
     .from("subtasks")
     .select("*")
     .in("core_id", coreIds.length > 0 ? coreIds : ["none"]);
-  const subtasksArr = (subtasks ?? []) as {
-    id: string;
-    core_id: string;
-    label: string;
-    target_numeric: number | null;
-    unit: string | null;
-  }[];
+  const subtasksArr = (subtasks ?? []) as Subtask[];
 
   // Fetch rewards
   const { data: rewards } = await supabase
@@ -58,12 +40,7 @@ export default async function SettingsPage() {
     .eq("run_id", runId)
     .order("scheduled_day");
 
-  const rewardsArr = (rewards ?? []) as {
-    id: string;
-    scheduled_day: number;
-    name: string;
-    price_amount: number | null;
-  }[];
+  const rewardsArr = (rewards ?? []) as Reward[];
 
   const bodyCore = coresArr.find((c) => c.kind === "body");
   const fuelCore = coresArr.find((c) => c.kind === "fuel");
@@ -148,7 +125,7 @@ export default async function SettingsPage() {
         </span>
         <div className="bg-card border border-hair rounded-[10px] overflow-hidden mt-3">
           {[
-            { k: "Daily check-in time", v: profileData?.day_close_time ?? "23:59", type: "edit" },
+            { k: "Daily check-in time", v: dayCloseTime, type: "edit" },
             { k: "Skip-reason min length", v: "50 chars", type: "edit" },
             {
               k: "Push reminders",

@@ -1,51 +1,20 @@
-import { createClient } from "@/lib/supabase/server";
-import { redirect } from "next/navigation";
+import { getAuthenticatedContext } from "@/lib/dal";
 import { Topbar } from "@/components/shell/topbar";
 import { TodayContent } from "@/components/today/today-content";
 import { dayIndex } from "@/lib/utils/dates";
-import { calculateExercisePlan, type Goal } from "@/lib/domain/calculator";
+import { calculateExercisePlan } from "@/lib/domain/calculator";
+import type { Core, Subtask, TaskCompletion, Optional, ReasoningEntry, Reward } from "@/types";
 
 export default async function TodayPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("active_run_id, timezone")
-    .eq("id", user.id)
-    .single();
-
-  const runId = (profile as { active_run_id: string | null } | null)?.active_run_id;
-  if (!runId) redirect("/onboarding");
-
-  const { data: run } = await supabase.from("runs").select("*").eq("id", runId).single();
-
-  const runData = run as {
-    id: string;
-    start_date: string;
-    end_date: string;
-    current_level: number;
-    level_streak: number;
-    goal: Goal | null;
-  } | null;
-  if (!runData?.start_date) redirect("/onboarding");
+  const { supabase, userId, runId, run } = await getAuthenticatedContext();
 
   const now = new Date();
-  const currentDay = dayIndex(new Date(runData.start_date), now);
+  const currentDay = dayIndex(new Date(run.start_date!), now);
   const dayOfWeek = now.getDay();
 
   // Fetch cores with subtasks
   const { data: cores } = await supabase.from("cores").select("*").eq("run_id", runId);
-
-  const coresData = (cores ?? []) as {
-    id: string;
-    kind: string;
-    schedule_days: number[];
-  }[];
-
+  const coresData = (cores ?? []) as Core[];
   const scheduledCores = coresData.filter((c) => c.schedule_days.includes(dayOfWeek));
 
   // Fetch subtasks for all cores
@@ -65,13 +34,13 @@ export default async function TodayPage() {
     .lt("log_date", todayDate);
 
   if (staleLogs && staleLogs.length > 0) {
-    for (const stale of staleLogs as { id: string; log_date: string }[]) {
+    for (const stale of staleLogs) {
       await supabase
         .from("daily_logs")
         .update({
-          status: "failed",
+          status: "failed" as const,
           closed_at: new Date().toISOString(),
-        } as never)
+        })
         .eq("id", stale.id);
     }
   }
@@ -90,7 +59,7 @@ export default async function TodayPage() {
       .from("daily_logs")
       .insert({
         run_id: runId,
-        user_id: user.id,
+        user_id: userId,
         log_date: todayDate,
         day_index: Math.min(currentDay, 90),
         cores_required_count: scheduledCores.length,
@@ -100,13 +69,11 @@ export default async function TodayPage() {
     dailyLog = newLog;
   }
 
-  const logData = dailyLog as { id: string; status: string; day_index: number } | null;
-
   // Fetch task completions for today
   const { data: completions } = await supabase
     .from("task_completions")
     .select("*")
-    .eq("daily_log_id", logData?.id ?? "none");
+    .eq("daily_log_id", dailyLog?.id ?? "none");
 
   // Fetch optionals
   const { data: optionals } = await supabase.from("optionals").select("*").eq("run_id", runId);
@@ -115,7 +82,7 @@ export default async function TodayPage() {
   const { data: reasoningEntries } = await supabase
     .from("reasoning_entries")
     .select("*")
-    .eq("daily_log_id", logData?.id ?? "none");
+    .eq("daily_log_id", dailyLog?.id ?? "none");
 
   // Fetch rewards
   const { data: rewards } = await supabase
@@ -134,13 +101,8 @@ export default async function TodayPage() {
   const qualifyingDays = qualifiedLogs?.length ?? 0;
 
   // Compute exercise plan from run goal + fuel calorie target
-  const goal: Goal = runData.goal ?? "gain";
-  const allSubtasks = (subtasks ?? []) as {
-    id: string;
-    core_id: string;
-    unit: string | null;
-    target_numeric: number | null;
-  }[];
+  const goal = run.goal ?? "gain";
+  const allSubtasks = (subtasks ?? []) as Subtask[];
   const fuelCore = coresData.find((c) => c.kind === "fuel");
   const kcalSubtask = fuelCore
     ? allSubtasks.find((s) => s.core_id === fuelCore.id && s.unit === "kcal")
@@ -171,16 +133,16 @@ export default async function TodayPage() {
         crumb={`TODAY · ${dayLabel}`}
         sub={`Day ${currentDay} / 90, Run 01`}
         status={
-          logData?.status === "qualified"
+          dailyLog?.status === "qualified"
             ? "Qualified"
-            : logData?.status === "failed"
+            : dailyLog?.status === "failed"
               ? "Failed"
               : "In progress"
         }
         statusKind={
-          logData?.status === "qualified"
+          dailyLog?.status === "qualified"
             ? "moss"
-            : logData?.status === "failed"
+            : dailyLog?.status === "failed"
               ? "ember"
               : "progress"
         }
@@ -189,53 +151,18 @@ export default async function TodayPage() {
         <TodayContent
           cores={coresData}
           scheduledCores={scheduledCores}
-          subtasks={
-            (subtasks ?? []) as {
-              id: string;
-              core_id: string;
-              label: string;
-              measurement: string;
-              target_numeric: number | null;
-              unit: string | null;
-              active_from_level: number;
-              active_until_level: number | null;
-            }[]
-          }
-          completions={
-            (completions ?? []) as {
-              id: string;
-              subtask_id: string | null;
-              optional_id: string | null;
-              completed: boolean;
-            }[]
-          }
-          optionals={
-            (optionals ?? []) as {
-              id: string;
-              label: string;
-              consecutive_skip_count: number;
-              is_locked_in_today: boolean;
-            }[]
-          }
-          reasoningEntries={
-            (reasoningEntries ?? []) as { id: string; optional_id: string; reason_text: string }[]
-          }
-          rewards={
-            (rewards ?? []) as {
-              id: string;
-              scheduled_day: number;
-              tier: string;
-              name: string;
-              status: string;
-            }[]
-          }
-          dailyLogId={logData?.id ?? ""}
+          subtasks={allSubtasks}
+          completions={(completions ?? []) as TaskCompletion[]}
+          optionals={(optionals ?? []) as Optional[]}
+          reasoningEntries={(reasoningEntries ?? []) as ReasoningEntry[]}
+          rewards={(rewards ?? []) as Reward[]}
+          dailyLogId={dailyLog?.id ?? ""}
           currentDay={currentDay}
-          currentLevel={runData.current_level}
-          levelStreak={runData.level_streak}
+          currentLevel={run.current_level}
+          levelStreak={run.level_streak}
           qualifyingDays={qualifyingDays}
-          endDate={runData.end_date}
-          userId={user.id}
+          endDate={run.end_date ?? ""}
+          userId={userId}
           checkedInToday={checkedInToday}
           exercisePlan={exercisePlan}
         />

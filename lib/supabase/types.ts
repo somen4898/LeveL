@@ -18,6 +18,10 @@ type RunsInsert = {
   end_date?: string | null;
   current_level?: number;
   level_streak?: number;
+  goal?: "gain" | "lose" | "maintain" | null;
+  sex?: "male" | "female" | null;
+  height_cm?: number | null;
+  age?: number | null;
 };
 
 type CoresInsert = {
@@ -100,6 +104,7 @@ type DailyLogsInsert = {
   log_date: string;
   day_index: number;
   status?: "in_progress" | "qualified" | "failed";
+  closed_at?: string | null;
   cores_complete_count?: number;
   cores_required_count?: number;
   optional_skips_with_reason?: number;
@@ -174,6 +179,10 @@ export type Database = {
           end_date: string | null;
           current_level: number;
           level_streak: number;
+          goal: "gain" | "lose" | "maintain" | null;
+          sex: "male" | "female" | null;
+          height_cm: number | null;
+          age: number | null;
           created_at: string;
         };
         Insert: RunsInsert;
